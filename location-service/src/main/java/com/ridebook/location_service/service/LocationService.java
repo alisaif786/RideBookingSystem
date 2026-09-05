@@ -23,7 +23,7 @@ public class LocationService {
 
     private final RedisTemplate<String, String> redisTemplate;
 
-    private static final String DRIVERS_GEO_KEY = "drivers";
+    private static final String DRIVERS_GEO_KEY = "drivers:locations";
 
     /**
      * Update driver's current location in Redis GEO
