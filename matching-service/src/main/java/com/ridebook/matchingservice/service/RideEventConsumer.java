@@ -14,16 +14,14 @@ public class RideEventConsumer {
     private final MatchingService matchingService;
 
     /**
-     * Listens to ride.requested Kafka topic
-     * Triggered everyy time ride service publishes a new ride request
+     * listens to ride.requesteddd Kafka topiccc
+     * Triggered every time ride service publishes a new ride request
      *
      * Flow:
-     * Ride Service >> Kafka (ride.requested) >> This Consumer >> MatchingService
+     * Ride Service >> Kafkaaa (ride.requested) >> This Consumer >> MatchingService
      */
-
     @KafkaListener(
-            topics = "ride.requested",
-            groupId = "matching-service-group"
+            topics = "ride.requested"
     )
     public void consumeRideRequestedEvent(RideRequestedEvent event) {
         try {

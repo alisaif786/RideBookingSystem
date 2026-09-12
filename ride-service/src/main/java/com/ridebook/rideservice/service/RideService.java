@@ -87,18 +87,20 @@ public class RideService {
         rideRepository.save(ride);
     }
 
-    public  RideResponse startRide(String rideId){
+    public RideResponse startRide(String rideId) {
         Ride ride = rideRepository.findById(rideId)
                 .orElseThrow(() -> new RideNotFoundException("Ride not found: " + rideId));
 
-        if(ride.getStatus() != RideStatus.ACCEPTED){
-            throw new RuntimeException("Ride Can not be Started. Current Status : "+ride.getStatus());
+        if (ride.getStatus() != RideStatus.ACCEPTED) {
+            throw new InvalidRideStateException(
+                    "Ride cannot be started. Current status: " + ride.getStatus()
+            );
         }
         ride.setStatus(RideStatus.RIDE_STARTED);
-        ride.setStartedAt((LocalDateTime.now()));
+        ride.setStartedAt(LocalDateTime.now());
         rideRepository.save(ride);
 
-        return  mapToResponse(ride);
+        return mapToResponse(ride);
     }
 
     public RideResponse completeRide(String rideId){

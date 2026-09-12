@@ -1,5 +1,3 @@
-# Application
-
 server:
   port: 8083
 
@@ -7,14 +5,12 @@ spring:
   application:
     name: ride-service
 
-  # MySQL DB
   datasource:
-    url: jdbc:mysql://localhost:3306/ride_db
+    url: jdbc:mysql://localhost:3307/ride_db
     username: root
     password: root
     driver-class-name: com.mysql.cj.jdbc.Driver
 
-  # JPA
   jpa:
     hibernate:
       ddl-auto: update
@@ -23,16 +19,26 @@ spring:
       hibernate:
         dialect: org.hibernate.dialect.MySQLDialect
 
-  # Kafka
   kafka:
     bootstrap-servers: localhost:9092
+
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      properties:
+        spring.json.type.mapping: rideRequested:com.ridebook.rideservice.event.RideRequestedEvent
 
-# Actuator
+    consumer:
+      group-id: ride-service-group
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.trusted.packages: "*"
+        spring.json.value.default.type: com.ridebook.rideservice.event.RideMatchedEvent
+        spring.json.use.type.headers: false
+
 management:
   endpoints:
     web:
       exposure:
-        include: health, info
+        include: health,info
