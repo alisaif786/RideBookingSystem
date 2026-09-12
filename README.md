@@ -1,8 +1,10 @@
 # 🚕 RideFlow — Distributed Ride Matching Platform
 
-RideFlow is a backend-focused **ride booking and driver matching platform** built with **Java, Spring Boot, Microservices, Apache Kafka, Redis GEO, MySQL, OpenFeign, and Docker**.
+RideFlow is a backend-heavy **distributed ride booking and driver matching platform** built with **Java, Spring Boot, Microservices, Apache Kafka, Redis GEO, MySQL, OpenFeign, and Docker**.
 
-The system demonstrates an event-driven architecture where ride requests are processed asynchronously, nearby drivers are discovered using Redis Geospatial capabilities, and suitable drivers are matched through a dedicated matching service.
+The system is designed around an event-driven architecture where ride requests are persisted, published through Kafka, matched with nearby drivers using Redis geospatial capabilities, and asynchronously updated once a driver is selected.
+
+The project focuses on practical backend engineering concepts including **microservices, asynchronous communication, service-to-service communication, geospatial search, database persistence, business-state validation, fault handling, and containerized infrastructure**.
 
 ---
 
@@ -11,156 +13,177 @@ The system demonstrates an event-driven architecture where ride requests are pro
 ```text
                          Client
                            |
+                           | REST API
                            v
-                  +------------------+
-                  |   Ride Service   |
-                  |   Spring Boot    |
-                  +--------+---------+
-                           |
-                           v
-                         MySQL
-                           |
-                    ride.requested
-                           |
-                           v
-                       +-------+
-                       | Kafka |
-                       +---+---+
-                           |
-                           v
-                +----------------------+
-                |   Matching Service   |
-                |     Spring Boot      |
-                +----------+-----------+
-                           |
-                        OpenFeign
-                           |
-                           v
-                +----------------------+
-                |   Location Service   |
-                |     Spring Boot      |
-                +----------+-----------+
-                           |
-                           v
+                  +--------------------+
+                  |    Ride Service    |
+                  |       :8083        |
+                  +---------+----------+
+                            |
+                     ride.requested
+                            |
+                            v
+                         Kafka
+                            |
+                            v
+                  +--------------------+
+                  |  Matching Service  |
+                  |       :8084        |
+                  +---------+----------+
+                            |
+                         OpenFeign
+                            |
+                            v
+                  +--------------------+
+                  |  Location Service  |
+                  |       :8082        |
+                  +---------+----------+
+                            |
+                            v
                        Redis GEO
-```
 
----
 
-## ⚙️ Tech Stack
-
-* **Java 17**
-* **Spring Boot**
-* **Spring Data JPA / Hibernate**
-* **MySQL**
-* **Apache Kafka**
-* **Redis GEO**
-* **OpenFeign**
-* **Maven**
-* **Docker & Docker Compose**
-* **JUnit / Mockito**
-
----
-
-## 🧩 Microservices
-
-### Ride Service
-
-Handles the ride lifecycle and persistence.
-
-**Responsibilities:**
-
-* Ride request creation
-* Fare calculation
-* Ride persistence
-* Ride status management
-* Ride start/completion
-* Ride cancellation
-* Ride history
-* Driver assignment
-
----
-
-### Location Service
-
-Manages real-time driver locations using Redis Geospatial capabilities.
-
-**Responsibilities:**
-
-* Driver location updates
-* Nearby-driver discovery
-* Radius-based location search
-* Distance calculation
-* Driver location management
-
----
-
-### Matching Service
-
-Responsible for finding and selecting suitable drivers for incoming ride requests.
-
-**Responsibilities:**
-
-* Consume ride requests from Kafka
-* Retrieve nearby drivers
-* Evaluate available drivers
-* Rank matching candidates
-* Select a suitable driver
-* Publish ride-matching events
-
----
-
-## 🔄 Ride Flow
-
-```text
-Rider
-  |
-  | Request Ride
-  v
+                  Matching Service
+                         |
+                    ride.matched
+                         |
+                         v
+                       Kafka
+                         |
+                         v
+                   Ride Service
+                         |
+                         v
+                  Driver Assigned
+🔄 Core Ride Flow
+Ride Request
+     ↓
 Ride Service
-  |
-  | Save Ride
-  v
-MySQL
-  |
-  | ride.requested
-  v
+     ↓
+Persist Ride in MySQL
+     ↓
+Publish ride.requested
+     ↓
 Kafka
-  |
-  v
+     ↓
 Matching Service
-  |
-  | Find Nearby Drivers
-  v
-Location Service
-  |
-  v
+     ↓
+Find Nearby Drivers
+     ↓
 Redis GEO
-  |
-  | Nearby Drivers
-  v
-Matching Service
-  |
-  | Select Driver
-  |
-  | ride.matched
-  v
+     ↓
+Filter Available Drivers
+     ↓
+Select Driver
+     ↓
+Publish ride.matched
+     ↓
 Kafka
-  |
-  v
+     ↓
 Ride Service
-  |
-  v
-Driver Assigned
-```
+     ↓
+Assign Driver
 
----
+The use of Kafka decouples ride creation from driver matching, allowing the matching workflow to operate asynchronously.
 
-## 🚦 Ride Lifecycle
+🧩 Microservices
+Ride Service — 8083
 
-```text
-REQUESTED
-    ↓
+Responsible for ride management and the ride lifecycle.
+
+Ride creation
+Request validation
+Fare calculation
+MySQL persistence
+Driver assignment
+Ride retrieval
+Rider ride history
+Ride state management
+Ride start, completion, and cancellation
+Location Service — 8082
+
+Responsible for driver location management.
+
+Driver location updates
+Redis GEO storage
+Nearby-driver discovery
+Radius-based searches
+Driver location removal
+Matching Service — 8084
+
+Responsible for driver matching.
+
+Consumes ride.requested
+Retrieves nearby drivers
+Filters unavailable drivers
+Selects a suitable driver
+Tracks busy drivers during runtime
+Publishes ride.matched
+📨 Event-Driven Communication
+
+RideFlow uses Apache Kafka for asynchronous communication between services.
+
+ride.requested
+
+Published by Ride Service after a ride is created.
+
+Ride Service
+     |
+     v
+ride.requested
+     |
+     v
+Kafka
+     |
+     v
+Matching Service
+ride.matched
+
+Published by Matching Service after a suitable driver is selected.
+
+Matching Service
+       |
+       v
+ride.matched
+       |
+       v
+Kafka
+       |
+       v
+Ride Service
+
+This event-driven approach keeps the core ride and matching responsibilities independently handled by their respective services.
+
+📍 Redis GEO Driver Matching
+
+Driver locations are stored using Redis GEO to support efficient proximity-based searches.
+
+Example:
+
+{
+  "driverId": "driver-101",
+  "latitude": 17.4474,
+  "longitude": 78.3762
+}
+
+The matching process uses:
+
+Pickup Location
+      ↓
+Redis GEO Radius Search
+      ↓
+Nearby Drivers
+      ↓
+Availability Filter
+      ↓
+Driver Selection
+
+The default driver search radius is 5 KM.
+
+🚦 Ride Lifecycle
+
+Ride state transitions are controlled by the backend:
+
 MATCHING
     ↓
 ACCEPTED
@@ -168,137 +191,167 @@ ACCEPTED
 RIDE_STARTED
     ↓
 COMPLETED
-```
 
-Rides can also be cancelled according to the applicable ride state.
+Cancellation is also supported according to the implemented business rules.
 
----
+Invalid state transitions are rejected through centralized exception handling.
 
-## 📨 Event-Driven Communication
+🚗 Driver Availability
 
-RideFlow uses Apache Kafka for asynchronous communication between services.
+The Matching Service maintains a runtime set of assigned drivers to prevent the same driver from being assigned to multiple active rides simultaneously.
 
-### `ride.requested`
+Ride A → driver-101 → BUSY
 
-Published by **Ride Service** and consumed by **Matching Service**.
+Ride B → driver-101 → Not eligible
 
-Used to initiate the driver-matching process without tightly coupling ride creation with driver matching.
+This availability mechanism is currently maintained in application memory and can be evolved into persistent driver-state management as the system grows.
 
-### `ride.matched`
-
-Published by **Matching Service** after a suitable driver is selected and consumed by **Ride Service** to update the ride with the assigned driver.
-
----
-
-## 📍 Redis GEO Driver Matching
-
-Driver coordinates are stored using Redis Geospatial functionality.
-
-When a ride is requested:
-
-```text
-Pickup Location
-      ↓
-Redis GEO Search
-      ↓
-Nearby Drivers
-      ↓
-Distance / Availability
-      ↓
-Driver Selection
-```
-
-This allows the system to perform efficient proximity-based driver discovery without querying the relational database for every location search.
-
----
-
-## 🗄️ Data Persistence
-
-MySQL is used for persistent ride data including:
-
-* Ride ID
-* Rider ID
-* Driver ID
-* Pickup / drop coordinates
-* Pickup / drop locations
-* Ride status
-* Estimated fare
-* Actual fare
-* Ride timestamps
-
-Redis is used for location-oriented, geospatial driver data.
-
----
-
-## 🐳 Infrastructure
-
-The development environment is containerized using Docker Compose.
-
-```text
-Docker Compose
-├── MySQL
-├── Redis
-├── Kafka
-└── ZooKeeper
-```
-
-The Spring Boot services communicate with these infrastructure components through their respective configurations.
-
----
-
-## 🔌 Core APIs
-
-### Ride Service
-
-```http
+🔌 REST APIs
+Ride Service
 POST /api/v1/rides/request
 GET  /api/v1/rides/{rideId}
-POST /api/v1/rides/{rideId}/start
-POST /api/v1/rides/{rideId}/complete
-POST /api/v1/rides/{rideId}/cancel
 GET  /api/v1/rides/rider/{riderId}
-```
+PUT  /api/v1/rides/{rideId}/start
+PUT  /api/v1/rides/{rideId}/complete
+PUT  /api/v1/rides/{rideId}/cancel
+Location Service
+POST   /api/v1/locations/drivers/update
+GET    /api/v1/locations/drivers/nearby
+DELETE /api/v1/locations/drivers/{driverID}
+🗄️ Data Layer
+MySQL
 
-### Location Service
+Used for persistent transactional ride data:
 
-```http
-POST /api/v1/location/drivers/update
-GET  /api/v1/location/drivers/nearby
-```
+Ride information
+Rider information
+Driver assignment
+Pickup and drop details
+Ride status
+Fare information
+Ride timestamps
+Redis
 
----
+Used for high-speed geospatial driver data:
 
-## 🎯 Key Backend Concepts Demonstrated
+Driver coordinates
+Nearby-driver lookup
+Radius-based searches
 
-* Microservices architecture
-* REST API development
-* Event-driven architecture
-* Asynchronous Kafka communication
-* Redis Geospatial indexing
-* Database persistence with JPA
-* Service-to-service communication using OpenFeign
-* Ride state management
-* Driver proximity matching
-* Dockerized infrastructure
-* Unit testing
+This separates transactional business data from location-oriented data.
 
----
+🛠️ Technology Stack
+Technology	Purpose
+Java 17	Backend development
+Spring Boot	Microservices and REST APIs
+Spring Data JPA	Data persistence
+Hibernate	ORM
+MySQL	Transactional data
+Apache Kafka	Event-driven communication
+Redis GEO	Geospatial driver search
+OpenFeign	Service-to-service communication
+Maven	Build and dependency management
+Docker	Containerization
+Docker Compose	Infrastructure orchestration
+Postman	API testing
+🧪 Testing & Validation
 
-## 📌 Project Highlights
+The core system has been validated through end-to-end API testing.
 
-* Designed a **3-service Spring Boot microservices architecture** for ride booking and driver matching.
-* Implemented **Kafka-based asynchronous communication** between ride and matching services.
-* Implemented **Redis GEO-based nearby-driver discovery**.
-* Used **OpenFeign** for synchronous communication between Matching and Location services.
-* Implemented persistent ride management using **Spring Data JPA and MySQL**.
-* Containerized supporting infrastructure using **Docker Compose**.
+Tested scenarios include:
 
----
+Ride creation and persistence
+Driver location updates
+Nearby-driver discovery
+Kafka event publishing and consumption
+Driver matching
+Driver assignment
+Complete ride lifecycle
+Ride cancellation
+Invalid ride-state operations
+Ride-not-found handling
+No-driver scenarios
+Driver availability
+Duplicate active-driver assignment prevention
+Request validation and error handling
+🐳 Running the Project
+Start Infrastructure
+docker compose up -d
 
-## 👨‍💻 Author
+Infrastructure includes:
 
-**Saif Ali**
+MySQL
+Redis
+Kafka
+ZooKeeper
+Start Services
 
-Java Backend Developer | Spring Boot | Microservices | Kafka | Redis
+Run the Spring Boot services:
 
-[GitHub](https://github.com/alisaif786)
+Location Service  → 8082
+Ride Service      → 8083
+Matching Service  → 8084
+Example Ride Request
+POST http://localhost:8083/api/v1/rides/request
+{
+  "riderId": "rider-101",
+  "pickupLatitude": 17.4474,
+  "pickupLongitude": 78.3762,
+  "pickupAddress": "SR Nagar, Hyderabad",
+  "dropLatitude": 17.435,
+  "dropLongitude": 78.407,
+  "dropAddress": "Ameerpet, Hyderabad"
+}
+📂 Project Structure
+RideBookingSystem/
+│
+├── ride-service/
+│   ├── src/
+│   └── pom.xml
+│
+├── location-service/
+│   ├── src/
+│   └── pom.xml
+│
+├── matching-service/
+│   ├── src/
+│   └── pom.xml
+│
+├── docker-compose.yml
+├── pom.xml
+└── README.md
+🔐 Planned Enhancements
+
+The core ride-booking and matching workflow is implemented. The next layer of development focuses on production-oriented capabilities:
+
+JWT-based authentication and authorization
+Spring Security
+Swagger / OpenAPI documentation
+Automated unit and integration testing
+Persistent driver availability
+Improved driver matching strategy
+Driver release after ride completion/cancellation
+Application monitoring and health checks
+CI/CD pipeline
+Cloud deployment
+💡 Key Engineering Highlights
+Designed a 3-service Spring Boot microservices architecture
+Implemented Kafka-based asynchronous communication
+Implemented Redis GEO-based nearby-driver discovery
+Used OpenFeign for synchronous inter-service communication
+Implemented MySQL-backed transactional ride management
+Implemented ride lifecycle and state validation
+Added runtime driver availability handling
+Implemented centralized exception handling
+Containerized infrastructure using Docker Compose
+Validated the distributed ride flow through end-to-end API testing
+👨‍💻 Author
+
+Saif Ali
+
+Java Backend Developer
+
+Java | Spring Boot | Microservices | Kafka | Redis | MySQL | Docker
+
+GitHub:
+https://github.com/alisaif786
