@@ -28,11 +28,15 @@ public class RideService {
 
     private static final String RIDE_REQUESTED_TOPIC = "ride.requested";
 
+
+    /**In this Method Dual Write Problem can occurs, lyk if request saved in db
+    bt kafka failded to publish the event thn RideStatus vll always be Matching...
+     to solve it we can use TRANSACTIONAL OUTBOX DP*/
     //Create ride in DB with Ride_requested....
     public RideResponse requestRide(RideRequest request){
         log.info("New Ride Request from Rider: {}", request.getRiderId());
 
-        // save ride to the DB....
+        //save ride to the DB....
         Ride ride = new Ride();
         ride.setRiderId(request.getRiderId());
         ride.setPickupLatitude(request.getPickupLatitude());
@@ -82,7 +86,7 @@ public class RideService {
         }
 
         ride.setDriverId(driverId);
-        ride.setStatus(RideStatus.ACCEPTED);
+        ride.setStatus(RideStatus.DRIVER_ASSIGNED);
 
         rideRepository.save(ride);
     }
@@ -98,6 +102,33 @@ public class RideService {
         }
         ride.setStatus(RideStatus.RIDE_STARTED);
         ride.setStartedAt(LocalDateTime.now());
+        rideRepository.save(ride);
+
+        return mapToResponse(ride);
+    }
+
+
+    public RideResponse acceptRide(String rideId, String driverId) {
+
+        Ride ride = rideRepository.findById(rideId)
+                .orElseThrow(() ->
+                        new RideNotFoundException("Ride not found: " + rideId));
+
+        if (ride.getStatus() != RideStatus.DRIVER_ASSIGNED) {
+            throw new InvalidRideStateException(
+                    "Ride cannot be accepted. Current status: " + ride.getStatus()
+            );
+        }
+
+        if (driverId == null || driverId.isBlank()
+                || !driverId.equals(ride.getDriverId())) {
+            throw new InvalidRideStateException(
+                    "Only the assigned driver can accept this ride"
+            );
+        }
+
+        ride.setStatus(RideStatus.ACCEPTED);
+
         rideRepository.save(ride);
 
         return mapToResponse(ride);
@@ -127,7 +158,7 @@ public class RideService {
 
         if (currentStatus != RideStatus.REQUESTED
                 && currentStatus != RideStatus.MATCHING
-                && currentStatus != RideStatus.ACCEPTED) {
+                && currentStatus != RideStatus.ACCEPTED && currentStatus != RideStatus.DRIVER_ASSIGNED) {
 
             throw new InvalidRideStateException(
                     "Ride cannot be cancelled from status: " + currentStatus

@@ -20,9 +20,8 @@ public class RideEventConsumer {
      * Flow:
      * Ride Service >> Kafkaaa (ride.requested) >> This Consumer >> MatchingService
      */
-    @KafkaListener(
-            topics = "ride.requested"
-    )
+
+    @KafkaListener(topics = "ride.requested")
     public void consumeRideRequestedEvent(RideRequestedEvent event) {
         try {
             matchingService.matchedDriverForRide(event);

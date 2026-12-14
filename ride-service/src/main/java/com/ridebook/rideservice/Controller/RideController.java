@@ -24,7 +24,8 @@ public class RideController {
     @PostMapping("/request")
     public ResponseEntity<RideResponse> requestRide(@Valid @RequestBody RideRequest rideRequest){
         log.info("Ride request received from Rider: {}", rideRequest.getRiderId());
-        return ResponseEntity.status(HttpStatus.CREATED).body(rideService.requestRide(rideRequest));
+        RideResponse rideResponse= rideService.requestRide(rideRequest);
+        return new ResponseEntity<>(rideResponse, HttpStatus.CREATED);
     }
 
     @GetMapping("/{rideId}")
@@ -36,6 +37,17 @@ public class RideController {
     @GetMapping("/rider/{riderId}")
     public ResponseEntity<List<RideResponse>> getRidesByRider(@PathVariable String riderId){
         return ResponseEntity.ok(rideService.getRidesByRider(riderId));
+    }
+
+
+    @PutMapping("/{rideId}/accept")
+    public ResponseEntity<RideResponse> acceptRide(
+            @PathVariable String rideId,
+            @RequestParam String driverId) {
+
+        return ResponseEntity.ok(
+                rideService.acceptRide(rideId, driverId)
+        );
     }
 
     //Rider starts Ride

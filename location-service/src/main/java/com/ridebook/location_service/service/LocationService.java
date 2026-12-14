@@ -33,7 +33,7 @@ public class LocationService {
         log.info("Updating location for driver: {}",
                 driverLocationReq.getDriverId());
 
-        // IMPORTANT: longitude first, latitude second
+        //longitude first, latitude second....
         Point driverPoint = new Point(
                 driverLocationReq.getLongitude(),
                 driverLocationReq.getLatitude()

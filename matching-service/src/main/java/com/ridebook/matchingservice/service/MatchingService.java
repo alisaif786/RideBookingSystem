@@ -1,19 +1,19 @@
+
 package com.ridebook.matchingservice.service;
 
 import com.ridebook.matchingservice.client.LocationServiceClient;
 import com.ridebook.matchingservice.dto.NearByDriverResponse;
 import com.ridebook.matchingservice.event.RideMatchedEvent;
 import com.ridebook.matchingservice.event.RideRequestedEvent;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.Comparator;
 import java.util.List;
-import java.util.Optional;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 @Slf4j
@@ -24,65 +24,82 @@ public class MatchingService {
 
     private final KafkaTemplate<String, RideMatchedEvent> kafkaTemplate;
 
-    private static final String RIDE_MATCHED_EVENT_TOPIC = "ride.matched";
+    private final DriverReservationService driverReservationService;
+
+    private static final String RIDE_MATCHED_EVENT_TOPIC =
+            "ride.matched";
+
     private static final double DEFAULT_SEARCH_RADIUS_KM = 5.0;
 
-    // Drivers currently assigned to an active ride
-    private final Set<String> busyDrivers = ConcurrentHashMap.newKeySet();
 
     /**
      * Main ride matching algorithm.
      *
-     * Steps:
-     * 1. Get nearby drivers from Location Service
-     * 2. Remove drivers who are already busy
-     * 3. Select the best available driver
-     * 4. Mark driver as busy
-     * 5. Publish RideMatchedEventttt
+     * 1. Fetch nearby drivers...
+     * 2. Calculate driver scores..
+     * 3-> Sort drivers by score.
+     * 4. Atomically reserve a driver in Redis.
+     * 5. Publish RideMatchedEvent.
      */
     public void matchedDriverForRide(RideRequestedEvent event) {
 
+        log.info("Starting driver matching for ride: {}",
+                event.getRideId());
+
+        // Step 1: Fetch nearby drivers
         List<NearByDriverResponse> nearByDrivers =
                 locationServiceClient.getNearByDrivers(
                         event.getPickupLatitude(),
                         event.getPickupLongitude(),
                         DEFAULT_SEARCH_RADIUS_KM
                 );
-        if (nearByDrivers.isEmpty()) {
-            log.warn("No drivers found near for ride: {}", event.getRideId());
-            return;
-        }
 
-        // Remove drivers already assigned to another active ride
-        List<NearByDriverResponse> availableDrivers = nearByDrivers.stream()
-                .filter(driver -> !busyDrivers.contains(driver.getDriverId()))
-                .toList();
-
-        if (availableDrivers.isEmpty()) {
-            log.warn("No available drivers found for ride: {}", event.getRideId());
-            return;
-        }
-        // Pick the best available driver
-        Optional<NearByDriverResponse> bestDriver =
-                findBestDriver(availableDrivers);
-
-        if (bestDriver.isEmpty()) {
-            log.warn("Could not find suitable driver for ride: {}",
+        if (nearByDrivers == null || nearByDrivers.isEmpty()) {
+            log.warn("No drivers found near ride: {}",
                     event.getRideId());
             return;
         }
 
-        NearByDriverResponse assignedDriver = bestDriver.get();
-        // Mark driver as busy before publishing the event
-        busyDrivers.add(assignedDriver.getDriverId());
+        // Step 2: Sort drivers by matching score
+        List<NearByDriverResponse> sortedDrivers =
+                nearByDrivers.stream()
+                        .sorted(
+                                Comparator.comparingDouble(
+                                        this::calculateDriverScore
+                                ).reversed()
+                        )
+                        .toList();
 
-        log.info(
-                "Driver {} assigned to ride {} and marked BUSY",
+        // Step 3: Reserve the best available driver using Redis
+        NearByDriverResponse assignedDriver = null;
+
+        for (NearByDriverResponse driver : sortedDrivers) {
+
+            boolean reserved = driverReservationService.reserveDriver(
+                    driver.getDriverId(),
+                    event.getRideId()
+            );
+
+            if (reserved) {
+                assignedDriver = driver;
+                break;
+            }
+
+            log.info("Driver {} is already reserved",
+                    driver.getDriverId());
+        }
+
+        if (assignedDriver == null) {
+            log.warn("No available driver could be reserved for ride: {}",
+                    event.getRideId());
+            return;
+        }
+
+        log.info("Driver {} successfully reserved for ride {}",
                 assignedDriver.getDriverId(),
-                event.getRideId()
-        );
+                event.getRideId());
 
-        // Publish RideMatchedEvent
+        // Step 4: Create matching event
         RideMatchedEvent matchedEvent = new RideMatchedEvent(
                 event.getRideId(),
                 event.getRiderId(),
@@ -92,62 +109,56 @@ public class MatchingService {
                 assignedDriver.getDistanceInKm()
         );
 
+        // Step 5: Publish event to Kafka
         kafkaTemplate.send(
                 RIDE_MATCHED_EVENT_TOPIC,
                 event.getRideId(),
                 matchedEvent
         );
 
-        log.info(
-                "RideMatchedEvent published for ride: {}",
-                event.getRideId()
-        );
+        log.info("RideMatchedEvent submitted for ride: {}",
+                event.getRideId());
     }
 
+
     /**
-     * Releases a driver when his active ride is completed or cancelled.
+     * Release driver only if the reservation belongs
+     * to the specified ridee...
      */
-    public void releaseDriver(String driverId) {
+    public void releaseDriver(String driverId, String rideId) {
 
-        if (driverId == null || driverId.isBlank()) {
-            return;
-        }
-
-        boolean released = busyDrivers.remove(driverId);
+        boolean released =
+                driverReservationService.releaseDriver(driverId, rideId);
 
         if (released) {
-            log.info("Driver {} marked AVAILABLE", driverId);
+            log.info("Driver {} released from ride {}",
+                    driverId, rideId);
         } else {
-            log.info(
-                    "Driver {} was not present in busy driver list",
-                    driverId
-            );
+            log.warn("Could not release driver {} for ride {}. "
+                            + "Reservation may belong to another ride.",
+                    driverId, rideId);
         }
     }
 
+
     /**
-     * Selects the best driver based on:
+     * Driver scoring:
      * 70% distance
-     * 30% rating
+     * 30% rating (currently simulated)
+     * means random rating..
      */
-    private Optional<NearByDriverResponse> findBestDriver(
-            List<NearByDriverResponse> drivers
-    ) {
+    private double calculateDriverScore(NearByDriverResponse driver) {
 
         double distanceWeight = 0.7;
         double ratingWeight = 0.3;
 
-        return drivers.stream()
-                .max(Comparator.comparingDouble(driver -> {
-                    // Higher score for closer driver
-                    double distanceScore =
-                            1.0 / (driver.getDistanceInKm() + 0.1);
-                    // Simulated rating between 4.0 and 5.0
-                    double simulatedRating =
-                            4.0 + Math.random();
+        double distanceScore =
+                1.0 / (driver.getDistanceInKm() + 0.1);
 
-                    return (distanceScore * distanceWeight)
-                            + (simulatedRating * ratingWeight);
-                }));
+        // tmporary simulated ratings..
+        double simulatedRating = 4.0 + Math.random();
+
+        return (distanceScore * distanceWeight)
+                + (simulatedRating * ratingWeight);
     }
 }

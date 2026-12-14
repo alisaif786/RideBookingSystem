@@ -1,5 +1,6 @@
 package com.ridebook.rideservice.Controller;
 
+import com.ridebook.rideservice.exception.RideAccessDeniedException;
 import com.ridebook.rideservice.exception.InvalidRideStateException;
 import com.ridebook.rideservice.exception.RideNotFoundException;
 import lombok.extern.slf4j.Slf4j;
@@ -75,6 +76,29 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity
                 .status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(error);
+    }
+
+    @ExceptionHandler(RideAccessDeniedException.class)
+    public ResponseEntity<Map<String, String>> handleAccessDenied(
+            RideAccessDeniedException ex) {
+
+        Map<String, String> error = new HashMap<>();
+        error.put("error", ex.getMessage());
+
+        return ResponseEntity
+                .status(HttpStatus.FORBIDDEN)
+                .body(error);
+    }
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<Map<String, String>> handleBadRequest(
+            IllegalArgumentException ex) {
+
+        Map<String, String> error = new HashMap<>();
+        error.put("error", ex.getMessage());
+
+        return ResponseEntity
+                .badRequest()
                 .body(error);
     }
 }
