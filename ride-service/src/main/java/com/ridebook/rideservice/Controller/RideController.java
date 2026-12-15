@@ -50,11 +50,25 @@ public class RideController {
         );
     }
 
+    @PutMapping("/{rideId}/arriving")
+    public ResponseEntity<RideResponse> driverArriving(
+            @PathVariable String rideId,
+            @RequestParam String driverId) {
+
+        return ResponseEntity.ok(
+                rideService.driverArriving(rideId, driverId)
+        );
+    }
+
     //Rider starts Ride
     @PutMapping("/{rideId}/start")
-    public ResponseEntity<RideResponse> startRide(@PathVariable String rideId){
-        return ResponseEntity.ok(rideService.startRide(rideId));
+    public ResponseEntity<RideResponse> startRide(
+            @PathVariable String rideId,
+            @RequestParam String driverId) {
 
+        return ResponseEntity.ok(
+                rideService.startRide(rideId, driverId)
+        );
     }
 
     @PutMapping("/{rideId}/complete")

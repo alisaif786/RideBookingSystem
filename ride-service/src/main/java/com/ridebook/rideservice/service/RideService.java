@@ -3,6 +3,7 @@ package com.ridebook.rideservice.service;
 import com.ridebook.rideservice.dto.RideRequest;
 import com.ridebook.rideservice.dto.RideResponse;
 import com.ridebook.rideservice.event.RideRequestedEvent;
+import com.ridebook.rideservice.exception.RideAccessDeniedException;
 import com.ridebook.rideservice.model.Ride;
 import com.ridebook.rideservice.model.RideStatus;
 import com.ridebook.rideservice.repository.RideRepository;
@@ -71,8 +72,13 @@ public class RideService {
 
     public void updateRideWithDriver(String rideId, String driverId) {
 
+        if (driverId == null || driverId.isBlank()) {
+            throw new IllegalArgumentException("Driver ID is required");
+        }
+
         Ride ride = rideRepository.findById(rideId)
-                .orElseThrow(() -> new RideNotFoundException("Ride not found: " + rideId));
+                .orElseThrow(() ->
+                        new RideNotFoundException("Ride not found: " + rideId));
 
         if (ride.getStatus() != RideStatus.MATCHING) {
             throw new InvalidRideStateException(
@@ -81,72 +87,126 @@ public class RideService {
             );
         }
 
-        if (driverId == null || driverId.isBlank()) {
-            throw new RuntimeException("Driver ID is required");
-        }
-
         ride.setDriverId(driverId);
         ride.setStatus(RideStatus.DRIVER_ASSIGNED);
 
         rideRepository.save(ride);
     }
 
-    public RideResponse startRide(String rideId) {
-        Ride ride = rideRepository.findById(rideId)
-                .orElseThrow(() -> new RideNotFoundException("Ride not found: " + rideId));
+    public RideResponse startRide(String rideId, String driverId) {
 
-        if (ride.getStatus() != RideStatus.ACCEPTED) {
-            throw new InvalidRideStateException(
-                    "Ride cannot be started. Current status: " + ride.getStatus()
-            );
+        if (driverId == null || driverId.isBlank()) {
+            throw new IllegalArgumentException("Driver ID is required");
         }
-        ride.setStatus(RideStatus.RIDE_STARTED);
-        ride.setStartedAt(LocalDateTime.now());
-        rideRepository.save(ride);
-
-        return mapToResponse(ride);
-    }
-
-
-    public RideResponse acceptRide(String rideId, String driverId) {
 
         Ride ride = rideRepository.findById(rideId)
                 .orElseThrow(() ->
                         new RideNotFoundException("Ride not found: " + rideId));
 
+        if (ride.getStatus() != RideStatus.DRIVER_ARRIVING) {
+            throw new InvalidRideStateException(
+                    "Ride cannot be started. Current status: " + ride.getStatus()
+            );
+        }
+
+        if (!driverId.equals(ride.getDriverId())) {
+            throw new RideAccessDeniedException(
+                    "Only the assigned driver can start this ride"
+            );
+        }
+
+        ride.setStatus(RideStatus.RIDE_STARTED);
+        ride.setStartedAt(LocalDateTime.now());
+
+        Ride savedRide = rideRepository.save(ride);
+
+        return mapToResponse(savedRide);
+    }
+
+
+    public RideResponse acceptRide(String rideId, String driverId) {
+
+        // 1. Validate input
+        if (driverId == null || driverId.isBlank()) {
+            throw new IllegalArgumentException("Driver ID is required");
+        }
+
+        // 2. Find ride
+        Ride ride = rideRepository.findById(rideId)
+                .orElseThrow(() ->
+                        new RideNotFoundException("Ride not found: " + rideId));
+
+        // 3. Check ride state
         if (ride.getStatus() != RideStatus.DRIVER_ASSIGNED) {
             throw new InvalidRideStateException(
                     "Ride cannot be accepted. Current status: " + ride.getStatus()
             );
         }
 
-        if (driverId == null || driverId.isBlank()
-                || !driverId.equals(ride.getDriverId())) {
-            throw new InvalidRideStateException(
+        // 4. Verify assigned driver
+        if (!driverId.equals(ride.getDriverId())) {
+            throw new RideAccessDeniedException(
                     "Only the assigned driver can accept this ride"
             );
         }
 
+        // 5. Update state
         ride.setStatus(RideStatus.ACCEPTED);
 
-        rideRepository.save(ride);
+        Ride savedRide = rideRepository.save(ride);
 
-        return mapToResponse(ride);
+        return mapToResponse(savedRide);
     }
 
-    public RideResponse completeRide(String rideId){
-        Ride ride = rideRepository.findById(rideId)
-                .orElseThrow(() -> new RideNotFoundException("Ride not found: " + rideId));
+    public RideResponse driverArriving(String rideId, String driverId) {
 
-        if(ride.getStatus() != RideStatus.RIDE_STARTED) {
-            throw new RuntimeException("Ride Can not be Completed. Current Status : " + ride.getStatus());
+        if (driverId == null || driverId.isBlank()) {
+            throw new IllegalArgumentException("Driver ID is required");
         }
+
+        Ride ride = rideRepository.findById(rideId)
+                .orElseThrow(() ->
+                        new RideNotFoundException("Ride not found: " + rideId));
+
+        if (ride.getStatus() != RideStatus.ACCEPTED) {
+            throw new InvalidRideStateException(
+                    "Driver cannot mark arrival. Current status: " + ride.getStatus()
+            );
+        }
+
+        if (!driverId.equals(ride.getDriverId())) {
+            throw new RideAccessDeniedException(
+                    "Only the assigned driver can mark arrival"
+            );
+        }
+
+        ride.setStatus(RideStatus.DRIVER_ARRIVING);
+
+        Ride savedRide = rideRepository.save(ride);
+
+        return mapToResponse(savedRide);
+    }
+
+    public RideResponse completeRide(String rideId) {
+
+        Ride ride = rideRepository.findById(rideId)
+                .orElseThrow(() ->
+                        new RideNotFoundException("Ride not found: " + rideId));
+
+        if (ride.getStatus() != RideStatus.RIDE_STARTED) {
+            throw new InvalidRideStateException(
+                    "Ride cannot be completed. Current status: "
+                            + ride.getStatus()
+            );
+        }
+
         ride.setStatus(RideStatus.COMPLETED);
         ride.setCompletedAt(LocalDateTime.now());
         ride.setActualFare(ride.getEstimatedFare());
-        rideRepository.save(ride);
 
-        return  mapToResponse(ride);
+        Ride savedRide = rideRepository.save(ride);
+
+        return mapToResponse(savedRide);
     }
 
     public RideResponse cancelRide(String rideId) {
