@@ -109,15 +109,54 @@ public class MatchingService {
                 assignedDriver.getDistanceInKm()
         );
 
-        // Step 5: Publish event to Kafka
-        kafkaTemplate.send(
-                RIDE_MATCHED_EVENT_TOPIC,
-                event.getRideId(),
-                matchedEvent
-        );
 
-        log.info("RideMatchedEvent submitted for ride: {}",
-                event.getRideId());
+       // Step 5: Publish event to Kafka
+       // Capture values for use inside the callback...
+        String reservedDriverId = assignedDriver.getDriverId();
+        String rideId = event.getRideId();
+
+        try {
+            kafkaTemplate.send(
+                    RIDE_MATCHED_EVENT_TOPIC,
+                    rideId,
+                    matchedEvent
+            ).whenComplete((result, exception) -> {
+
+                if (exception != null) {
+
+                    log.error(
+                            "Failed to publish RideMatchedEvent for ride {}",
+                            rideId,
+                            exception
+                    );
+
+                    releaseDriver(reservedDriverId, rideId);
+
+                } else {
+
+                    log.info(
+                            "RideMatchedEvent successfully published for ride {}. Partition: {}, Offset: {}",
+                            rideId,
+                            result.getRecordMetadata().partition(),
+                            result.getRecordMetadata().offset()
+                    );
+                }
+            });
+
+        } catch (RuntimeException exception) {
+
+            // Handles an immediate failure before the future is returned
+            log.error(
+                    "Kafka send could not be initiated for ride {}",
+                    rideId,
+                    exception
+            );
+
+            releaseDriver(reservedDriverId, rideId);
+
+            throw exception;
+        }
+
     }
 
 

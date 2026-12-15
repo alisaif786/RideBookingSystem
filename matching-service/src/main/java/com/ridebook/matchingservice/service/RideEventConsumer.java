@@ -21,16 +21,26 @@ public class RideEventConsumer {
      * Ride Service >> Kafkaaa (ride.requested) >> This Consumer >> MatchingService
      */
 
+
     @KafkaListener(topics = "ride.requested")
     public void consumeRideRequestedEvent(RideRequestedEvent event) {
+
+        log.info("Received ride request event: {}", event.getRideId());
+
         try {
+
             matchingService.matchedDriverForRide(event);
+
         } catch (Exception e) {
+
             log.error(
-                    "Error processing ride request: {} - {}",
+                    "Failed to process ride request: {}",
                     event.getRideId(),
-                    e.getMessage()
+                    e
             );
+
+            throw e;
         }
     }
+
 }
