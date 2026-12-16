@@ -13,6 +13,7 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 import com.ridebook.rideservice.exception.RideNotFoundException;
 import com.ridebook.rideservice.exception.InvalidRideStateException;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -70,6 +71,7 @@ public class RideService {
         return mapToResponse(savedRide);
     }
 
+    @Transactional
     public void updateRideWithDriver(String rideId, String driverId) {
 
         if (driverId == null || driverId.isBlank()) {
@@ -93,6 +95,7 @@ public class RideService {
         rideRepository.save(ride);
     }
 
+    @Transactional
     public RideResponse startRide(String rideId, String driverId) {
 
         if (driverId == null || driverId.isBlank()) {
@@ -123,7 +126,7 @@ public class RideService {
         return mapToResponse(savedRide);
     }
 
-
+    @Transactional
     public RideResponse acceptRide(String rideId, String driverId) {
 
         // 1. Validate input
@@ -158,6 +161,7 @@ public class RideService {
         return mapToResponse(savedRide);
     }
 
+    @Transactional
     public RideResponse driverArriving(String rideId, String driverId) {
 
         if (driverId == null || driverId.isBlank()) {
@@ -186,7 +190,7 @@ public class RideService {
 
         return mapToResponse(savedRide);
     }
-
+    @Transactional
     public RideResponse completeRide(String rideId) {
 
         Ride ride = rideRepository.findById(rideId)
@@ -209,6 +213,7 @@ public class RideService {
         return mapToResponse(savedRide);
     }
 
+    @Transactional
     public RideResponse cancelRide(String rideId) {
 
         Ride ride = rideRepository.findById(rideId)
@@ -226,8 +231,6 @@ public class RideService {
         }
 
         ride.setStatus(RideStatus.CANCELLED);
-
-        rideRepository.save(ride);
 
         return mapToResponse(ride);
     }

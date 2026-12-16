@@ -61,4 +61,7 @@ public class Ride {
 
     private LocalDateTime startedAt;
     private LocalDateTime completedAt;
+
+    @Version
+    private Long version;
 }
